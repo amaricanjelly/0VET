@@ -33,7 +33,6 @@ const layer = document.createElement('canvas'), lx = layer.getContext('2d');
 const tiny = document.createElement('canvas'), tx = tiny.getContext('2d');
 const video = document.createElement('video'); video.muted = true; video.playsInline = true;
 
-const color = ['#050506','#1c1c1f'];
 const FILTERS = [['স্বাভাবিক','none'],['সিনেমা','contrast(1.2) saturate(.8) sepia(.2)'],['সাদা-কালো','grayscale(1) contrast(1.15)'],['উষ্ণ','sepia(.35) saturate(1.4)'],['নিয়ন','saturate(2) hue-rotate(40deg) contrast(1.15)'],['শীতল','hue-rotate(-15deg) saturate(1.1) brightness(1.05)']];
 let filter = 'none', landmarker, stream, raf, seen = 0, faces = [], last = -1;
 
@@ -46,60 +45,195 @@ function options(box, items, make, pick) {
 }
 options($('filters'), FILTERS, (f) => { const b = document.createElement('button'); b.textContent = f[0]; return b; }, (f) => (filter = f[1]));
 
-const OVAL = [10,338,297,332,284,251,389,356,454,323,361,288,397,365,379,378,400,377,152,148,176,149,150,136,172,58,132,93,234,127,162,21,54,103,67,109];
 const EYE_A = [33,246,161,160,159,158,157,173,133,155,154,153,145,144,163,7];
 const EYE_B = [362,398,384,385,386,387,388,466,263,249,390,373,374,380,381,382];
 const LIPS = [61,185,40,39,37,0,267,269,270,409,291,375,321,405,314,17,84,181,91,146];
-const NOSE = [168,122,174,198,129,98,97,2,326,327,358,429,399,351];
+const NOSE = [197,196,174,198,129,98,97,2,326,327,358,420,399,419];
 
-function path(c, pts) {
-  c.beginPath();
-  pts.forEach((p, i) => (i ? c.lineTo(p.x, p.y) : c.moveTo(p.x, p.y)));
+// ---------- স্কি মাস্কের 3D আকৃতি ----------
+// মাপ MediaPipe-এর canonical face অনুযায়ী (সেমি): [উচ্চতা, অর্ধেক প্রস্থ, সামনে, পেছনে]
+const PROFILE = [[13,0,-2.4,-2.4],[12.4,3.6,1.8,-6],[11,6.2,4,-8.4],[9,7.7,5.1,-10],[6,8.35,5.5,-10.8],[3,8.35,4.6,-10.8],
+  [0,8.15,5,-10],[-3,7.5,5.6,-8.4],[-6,6.4,5.4,-6.6],[-8.5,5.1,5.2,-5.9],[-10,4.7,3.9,-6],[-11.5,5.2,1.9,-6.2],[-15,5.7,1.9,-6.6],[-19,7,2.7,-7.2]];
+// মুখের উঁচু-নিচু: [x, y, উচ্চতা, চওড়া, লম্বা]
+const BUMPS = [[0,-1,1.9,1.2,1.5],[0,1.8,.9,.9,2],[-3.6,4.6,.6,2.2,1],[3.6,4.6,.6,2.2,1],[-3.2,2.6,-.7,1.6,1],[3.2,2.6,-.7,1.6,1],[0,-4.3,.8,2.2,1],[0,-8.3,1,2.4,1.7]];
+
+function profile(y) {
+  let i = 0; while (i < PROFILE.length - 2 && y < PROFILE[i + 1][0]) i++;
+  const p0 = PROFILE[Math.max(i - 1, 0)], p1 = PROFILE[i], p2 = PROFILE[i + 1], p3 = PROFILE[Math.min(i + 2, PROFILE.length - 1)];
+  const t = (p1[0] - y) / (p1[0] - p2[0]);
+  return [1, 2, 3].map((k) => .5 * (2 * p1[k] + (p2[k] - p0[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t * t + (3 * p1[k] - p0[k] - 3 * p2[k] + p3[k]) * t * t * t));
+}
+function surface(y, a) {
+  const [wide, front, back] = profile(y), sn = Math.sin(a), cs = Math.cos(a), mid = -2.4;
+  const x = wide * Math.sign(sn) * Math.abs(sn) ** .92;
+  let z = mid + (cs > 0 ? front - mid : mid - back) * cs;
+  if (cs > 0) for (const [bx, by, h, sx, sy] of BUMPS) z += h * cs * Math.exp(-(((x - bx) / sx) ** 2) - ((y - by) / sy) ** 2);
+  return [x, y, z];
+}
+function buildHead() {
+  const ROWS = 128, COLS = 144, data = [], index = [];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  for (let r = 0; r <= ROWS; r++) for (let c = 0; c <= COLS; c++) {
+    const y = 13 - (32 * r) / ROWS, a = (c / COLS) * Math.PI * 2 - Math.PI;
+    const n = cross(sub(surface(y, a + .02), surface(y, a - .02)), sub(surface(Math.min(13, y + .1), a), surface(Math.max(-19, y - .1), a)));
+    const l = Math.hypot(...n) || 1;
+    data.push(...surface(y, a), n[0] / l, n[1] / l, n[2] / l, a * 7.6, y);
+    if (r < ROWS && c < COLS) { const i = r * (COLS + 1) + c; index.push(i, i + COLS + 1, i + 1, i + 1, i + COLS + 1, i + COLS + 2); }
+  }
+  return [new Float32Array(data), new Uint16Array(index)];
+}
+
+// ---------- উলের বুনন আর আলো-ছায়া (WebGL) ----------
+const VS = `#version 300 es
+in vec3 pos; in vec3 nor; in vec2 uv;
+uniform mat3 M, N; uniform vec3 T; uniform vec2 res; uniform float drop, depth;
+out vec3 vN; out vec2 vUv;
+void main() {
+  vec3 q = pos;
+  q.y -= drop * (1. - smoothstep(-6., -3., q.y)) * smoothstep(-15., -10., q.y) * step(-2.4, q.z);
+  vec3 p = M * q + T;
+  vN = N * nor; vUv = uv;
+  gl_Position = vec4(p.x / res.x * 2. - 1., p.y / res.y * 2. + 1., -(p.z - T.z) / depth, 1.);
+}`;
+const FS = `#version 300 es
+precision highp float;
+in vec3 vN; in vec2 vUv; out vec4 color;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+void main() {
+  bool neck = vUv.y < -11.;
+  vec2 cell = vUv / vec2(neck ? .85 : .44, .46);
+  float fx = fract(cell.x) - .5;
+  float loop_ = sin(3.14159 * fract(cell.y + abs(fx) * 1.3));
+  float column = 1. - pow(abs(fx) * 2., 3.);
+  float knit = neck ? column * (.8 + .2 * loop_) : column * (.35 + .65 * loop_);
+  float far = clamp(max(fwidth(cell.x), fwidth(cell.y)) * 1.8 - .5, 0., 1.);
+  knit = mix(knit, .5, far);
+  vec3 n = normalize(vN);
+  if (n.z < 0.) n = -n;
+  n = normalize(n + vec3(fx * .5 * (1. - far), 0., 0.));
+  float diffuse = max(dot(n, normalize(vec3(-.55, .5, .65))), 0.);
+  float fuzz = hash(floor(vUv * 14.)) - .5;
+  vec3 wool = vec3(.092, .093, .102) * (.45 + .95 * knit) * (1. + .35 * fuzz);
+  vec3 c = wool * (.45 + 1.25 * diffuse) + pow(1. - n.z, 2.) * .09 + pow(diffuse, 8.) * .025 * knit;
+  if (vUv.y < -10.6 && vUv.y > -11.4) c *= .55 + .45 * abs(vUv.y + 11.) / .4;
+  float a = smoothstep(-19., -16., vUv.y);
+  color = vec4(c * a, a);
+}`;
+
+const glc = document.createElement('canvas');
+const gl = glc.getContext('webgl2', { antialias: true });
+let uni, count = 0;
+function initGL() {
+  if (!gl) throw new Error('WebGL2 নেই');
+  const prog = gl.createProgram();
+  for (const [type, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
+    const sh = gl.createShader(type); gl.shaderSource(sh, src); gl.compileShader(sh);
+    if (!gl.getShaderParameter(sh, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(sh));
+    gl.attachShader(prog, sh);
+  }
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+  const [verts, ids] = buildHead(); count = ids.length;
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, verts, gl.STATIC_DRAW);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ids, gl.STATIC_DRAW);
+  for (const [name, size, offset] of [['pos', 3, 0], ['nor', 3, 12], ['uv', 2, 24]]) {
+    const loc = gl.getAttribLocation(prog, name);
+    gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 32, offset);
+  }
+  uni = Object.fromEntries(['M', 'N', 'T', 'res', 'drop', 'depth'].map((k) => [k, gl.getUniformLocation(prog, k)]));
+  gl.enable(gl.DEPTH_TEST);
+}
+
+// মুখের পয়েন্ট থেকে মাথার অবস্থান ও ঘোরা বের করে মাস্ক আঁকে
+function renderHead(face, w, h) {
+  const P = (i) => [face[i].x * w, -face[i].y * h, -face[i].z * w];
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const unit = (a) => { const l = Math.hypot(...a) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
+  const across = sub(P(454), P(234)), tall = sub(P(10), P(152));
+  const right = unit(across), k = dot(tall, right);
+  const up = unit(sub(tall, [right[0] * k, right[1] * k, right[2] * k]));
+  const fwd = [right[1] * up[2] - right[2] * up[1], right[2] * up[0] - right[0] * up[2], right[0] * up[1] - right[1] * up[0]];
+  const sx = Math.hypot(...across) / 15.33;
+  const drop = Math.max(0, Math.hypot(...sub(P(13), P(14))) / sx - .55); // হা করলে চোয়াল নামে
+  const sy = Math.min(1.2, Math.max(.85, dot(tall, up) / (17.66 + drop) / sx)) * sx;
+  const M = [right.map((v) => v * sx), up.map((v) => v * sy), fwd.map((v) => v * sx)];
+  const N = [right.map((v) => v / sx), up.map((v) => v / sy), fwd.map((v) => v / sx)];
+  const anchors = [[10, 0, 8.26, 4.48], [152, 0, -9.4 - drop, 4.26], [234, -7.66, .67, -2.44], [454, 7.66, .67, -2.44], [1, 0, -1.13, 7.48], [168, 0, 3.27, 5.24]];
+  const T = [0, 0, 0];
+  for (const [i, ...q] of anchors) {
+    const p = P(i);
+    for (let j = 0; j < 3; j++) T[j] += (p[j] - M[0][j] * q[0] - M[1][j] * q[1] - M[2][j] * q[2]) / anchors.length;
+  }
+  if (glc.width !== w || glc.height !== h) { glc.width = w; glc.height = h; }
+  gl.viewport(0, 0, w, h);
+  gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  gl.uniformMatrix3fv(uni.M, false, M.flat()); gl.uniformMatrix3fv(uni.N, false, N.flat());
+  gl.uniform3fv(uni.T, T); gl.uniform2f(uni.res, w, h); gl.uniform1f(uni.drop, drop); gl.uniform1f(uni.depth, sx * 40);
+  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0);
+}
+
+function smoothPath(c, pts) {
+  const half = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const start = half(pts[pts.length - 1], pts[0]);
+  c.beginPath(); c.moveTo(start.x, start.y);
+  pts.forEach((p, i) => { const m = half(p, pts[(i + 1) % pts.length]); c.quadraticCurveTo(p.x, p.y, m.x, m.y); });
   c.closePath();
 }
 
 function drawMask(c, face, w, h) {
+  renderHead(face, w, h);
+  c.drawImage(glc, 0, 0);
+
   const P = (i) => ({ x: face[i].x * w, y: face[i].y * h });
   const top = P(10), chin = P(152), len = Math.hypot(top.x - chin.x, top.y - chin.y) || 1;
   const up = { x: (top.x - chin.x) / len, y: (top.y - chin.y) / len }, side = { x: -up.y, y: up.x };
-  const mid = { x: (top.x + chin.x) / 2, y: (top.y + chin.y) / 2 };
-  const at = (o, u, s) => ({ x: o.x + up.x * u + side.x * s, y: o.y + up.y * u + side.y * s });
-  const scale = (p, o, sx, sy) => {
-    const dx = p.x - o.x, dy = p.y - o.y;
-    return at(o, (dx * up.x + dy * up.y) * sy, (dx * side.x + dy * side.y) * sx);
-  };
-  const head = OVAL.map((i) => {
-    const p = P(i), above = (p.x - mid.x) * up.x + (p.y - mid.y) * up.y > 0;
-    return scale(p, mid, 1.35, above ? 1.6 : 1.15);
-  });
-  const neck = [at(mid, -len * .35, -len * .36), at(mid, -len * .35, len * .36), at(mid, -len * .85, len * .42), at(mid, -len * .85, -len * .42)];
-
-  // base shape
-  c.fillStyle = color[0];
-  path(c, neck); c.fill(); path(c, head); c.fill();
-  // knit ribs and soft shading, painted only on the mask
-  c.save();
-  c.globalCompositeOperation = 'source-atop';
-  c.strokeStyle = '#ffffff09'; c.lineWidth = Math.max(1, len * .012);
-  for (let s = -len; s <= len; s += len * .045) {
-    const a = at(mid, len * 1.2, s), b = at(mid, -len, s);
-    c.beginPath(); c.moveTo(a.x, a.y); c.lineTo(b.x, b.y); c.stroke();
-  }
-  const light = at(mid, len * .35, -len * .15);
-  const g = c.createRadialGradient(light.x, light.y, len * .1, mid.x, mid.y, len);
-  g.addColorStop(0, '#ffffff0c'); g.addColorStop(1, '#000000aa');
-  c.fillStyle = g; c.fillRect(0, 0, w, h);
-  c.restore();
-
-  // openings: eyes, nose, lips, each with a stitched rim
-  for (const [ids, sx, sy] of [[EYE_A, 1.35, 2], [EYE_B, 1.35, 2], [NOSE, 1.05, 1.05], [LIPS, 1.15, 1.25]]) {
+  // চোখ, নাক, ঠোঁটের ফাঁকা অংশ: [পয়েন্ট, পাশে বড়, লম্বায় বড়]
+  const holes = [[EYE_A, 1.5, 2.3], [EYE_B, 1.5, 2.3], [NOSE, 1.12, 1.06], [LIPS, 1.2, 1.35]].map(([ids, sx, sy]) => {
     const pts = ids.map(P);
     const m = pts.reduce((a, p) => ({ x: a.x + p.x / pts.length, y: a.y + p.y / pts.length }), { x: 0, y: 0 });
-    path(c, pts.map((p) => scale(p, m, sx, sy)));
-    c.save(); c.globalCompositeOperation = 'destination-out'; c.fillStyle = '#000'; c.fill(); c.restore();
-    c.strokeStyle = color[1]; c.lineWidth = Math.max(2, len * .035); c.stroke();
-    c.strokeStyle = '#ffffff18'; c.lineWidth = Math.max(1, len * .006); c.setLineDash([len * .02, len * .018]); c.stroke(); c.setLineDash([]);
+    return pts.map((p) => {
+      const u = ((p.x - m.x) * up.x + (p.y - m.y) * up.y) * sy, s = ((p.x - m.x) * side.x + (p.y - m.y) * side.y) * sx;
+      return { x: m.x + up.x * u + side.x * s, y: m.y + up.y * u + side.y * s };
+    });
+  });
+  const stroke = (pts, width, style, dash = []) => {
+    smoothPath(c, pts); c.lineWidth = Math.max(1, len * width); c.strokeStyle = style;
+    c.setLineDash(dash.map((d) => d * len)); c.stroke(); c.setLineDash([]);
+  };
+  c.save();
+  c.lineJoin = 'round';
+  // কাপড়ের মোটা, সেলাই করা কিনারা
+  c.globalCompositeOperation = 'source-atop';
+  for (const hole of holes) {
+    stroke(hole, .085, '#00000055');
+    stroke(hole, .056, '#161619');
+    stroke(hole, .048, '#ffffff12', [.006, .01]);
+    stroke(hole, .012, '#ffffff14');
   }
+  c.globalCompositeOperation = 'destination-out';
+  for (const hole of holes) { smoothPath(c, hole); c.fillStyle = '#000'; c.fill(); }
+  // ত্বকের ওপর কাপড়ের হালকা ছায়া
+  c.globalCompositeOperation = 'source-over';
+  for (const hole of holes) {
+    c.save(); smoothPath(c, hole); c.clip();
+    stroke(hole, .045, '#00000030'); stroke(hole, .02, '#00000055');
+    c.restore();
+  }
+  c.restore();
+}
+
+// কাঁপুনি কমানো: স্থির থাকলে নরম, নড়লে সাথে সাথে
+function smooth(found, old) {
+  return found.map((f) => {
+    const size = Math.hypot(f[454].x - f[234].x, f[454].y - f[234].y) || 1;
+    const prev = old.find((o) => Math.hypot(o[1].x - f[1].x, o[1].y - f[1].y) < size * .5);
+    if (!prev) return f;
+    const a = Math.min(1, Math.max(.5, Math.hypot(prev[1].x - f[1].x, prev[1].y - f[1].y) / (size * .04)));
+    return f.map((p, i) => ({ x: prev[i].x + (p.x - prev[i].x) * a, y: prev[i].y + (p.y - prev[i].y) * a, z: prev[i].z + (p.z - prev[i].z) * a }));
+  });
 }
 
 function loop() {
@@ -111,9 +245,9 @@ function loop() {
   layer.width = w; layer.height = h;
   const now = performance.now();
   const found = landmarker.detectForVideo(video, now).faceLandmarks;
-  if (found.length) { faces = found; seen = now; } else if (now - seen > 300) faces = [];
+  if (found.length) { faces = smooth(found, faces); seen = now; } else if (now - seen > 300) faces = [];
   ctx.filter = filter; ctx.drawImage(video, 0, 0, w, h); ctx.filter = 'none';
-  if (!faces.length) { // never show a face that has no mask
+  if (!faces.length || gl.isContextLost()) { // never show a face that has no mask
     tiny.width = 24; tiny.height = Math.round(24 * h / w) || 1;
     tx.drawImage(view, 0, 0, tiny.width, tiny.height);
     ctx.imageSmoothingEnabled = false; ctx.drawImage(tiny, 0, 0, w, h); ctx.imageSmoothingEnabled = true;
@@ -131,6 +265,7 @@ function buttons(live) {
 async function start() {
   $('start').disabled = true;
   try {
+    if (!uni) initGL();
     if (!landmarker) {
       $('status').textContent = 'মাস্ক লোড হচ্ছে...';
       const { FaceLandmarker, FilesetResolver } = await import(CDN + '/vision_bundle.mjs');
