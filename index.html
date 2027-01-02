@@ -1,25 +1,159 @@
-<!doctype html>
-<html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
-<title>Baddie's Cart আপডেটার</title>
-<style>body{font-family:system-ui,sans-serif;max-width:520px;margin:40px auto;padding:0 18px;line-height:1.7}input{display:block;margin:16px 0;max-width:100%}</style></head><body>
-<h2>Baddie's Cart আপডেটার</h2>
-<p>আপনার ওয়েবসাইটের আসল HTML ফাইলটা (যেমন index.html) বেছে নিন। আপডেট করা ফুল ফাইলটা ডাউনলোড হবে।</p>
-<input type="file" id="f" accept=".html,.htm">
-<p id="m" role="status"></p><p><a id="a" hidden>⬇ আপডেট করা ফাইল ডাউনলোড করুন</a></p>
-<script type="text/plain" id="c1">// Restored historical totals, entered manually (not database records)
-const HISTORY={orders:46000,users:79763};</script>
-<script type="text/plain" id="c2">const num=v=>v.toLocaleString('en-US'),registered=people.filter(([,u])=>u.email).length;
-  const past=(old,now)=>`<small style="display:block">${num(old)} historical + ${num(now)} recorded</small>`;
-  h+=`<div class="stats">${[['Delivered sales',tk(done.reduce((t,[,o])=>t+total(o),0))],['Orders',num(HISTORY.orders+all.length),past(HISTORY.orders,all.length)],['Today\'s orders',all.filter(([,o])=>o.created>=day).length],['Pending',pending],['Delivered',done.length],['Cancelled',n('Cancelled')],['Registered users',num(HISTORY.users+registered),past(HISTORY.users,registered)],['Products',list(P).length]].map(([l,v,s=''])=>`<div class="stat">${l}<b>${v}</b>${s}</div>`).join('')}</div></script>
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GTX WiFi Security Toolkit</title>
+<style>
+:root {
+  --bg:#090d16;--panel:#111827;--border:#263247;
+  --text:#e8eef8;--muted:#8b9bb3;
+  --green:#56e6a5;--blue:#5b9cff;
+}
+*{box-sizing:border-box}
+body {
+ margin:0;background:var(--bg);color:var(--text);
+ font-family:Inter,Arial,sans-serif;padding:25px;
+}
+header{display:flex;justify-content:space-between;align-items:center;gap:15px}
+h1{font-size:23px;margin:0}
+small{color:var(--muted)}
+.container{max-width:1100px;margin:auto}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:15px;margin:25px 0}
+.card,.panel{background:var(--panel);border:1px solid var(--border);border-radius:14px;padding:20px}
+.stat{font-size:28px;font-weight:800;margin-top:10px}
+button,.upload {
+ background:var(--green);color:#07130e;border:0;
+ border-radius:8px;padding:12px 17px;font-weight:800;
+ cursor:pointer;
+}
+.secondary{background:#24334b;color:white}
+input{background:#0b1220;border:1px solid var(--border);padding:12px;color:white;border-radius:8px;width:100%}
+.toolbar{display:flex;gap:10px;margin:20px 0}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;text-align:left}
+th,td{padding:15px;border-bottom:1px solid var(--border);white-space:nowrap}
+th{color:var(--muted);font-size:12px}
+.status{color:var(--green)}
+.warning{color:#f6c66b}
+footer{margin-top:25px;color:var(--muted);font-size:12px}
+@media(max-width:650px){
+ body{padding:14px}.stats{grid-template-columns:1fr}
+ header{align-items:flex-start;flex-direction:column}
+ .toolbar{flex-direction:column}
+}
+</style>
+</head>
+<body>
+<div class="container">
+<header>
+ <div>
+  <h1>⚡ GTX WiFi Toolkit</h1>
+  <small>NETWORK SECURITY DASHBOARD / V1.0</small>
+ </div>
+ <span class="status">● LOCAL MODE</span>
+</header>
+
+<div class="stats">
+ <div class="card"><small>NETWORKS FOUND</small><div class="stat" id="total">0</div></div>
+ <div class="card"><small>SECURED NETWORKS</small><div class="stat" id="secured">0</div></div>
+ <div class="card"><small>OPEN NETWORKS</small><div class="stat" id="open">0</div></div>
+</div>
+
+<div class="panel">
+ <h3>Network Scanner</h3>
+ <p><small>Run wifi-scanner.ps1 and import its generated JSON file.</small></p>
+ <div class="toolbar">
+  <label class="upload">
+   Import Scan JSON
+   <input type="file" id="file" accept=".json" hidden>
+  </label>
+  <button class="secondary" onclick="resetData()">Clear</button>
+ </div>
+ <input id="search" placeholder="Search Wi-Fi SSID..." oninput="render()">
+ <div class="tablewrap">
+ <table>
+ <thead><tr><th>SSID</th><th>SECURITY</th><th>SIGNAL</th><th>STATUS</th></tr></thead>
+ <tbody id="networks">
+ <tr><td colspan="4">No scan data imported.</td></tr>
+ </tbody>
+ </table>
+ </div>
+</div>
+
+<div class="panel" style="margin-top:18px">
+ <h3>Saved Wi-Fi Profiles</h3>
+ <p><small>Displays profiles and passwords recovered from your own Windows PC.</small></p>
+ <div class="tablewrap">
+ <table>
+ <thead><tr><th>SSID</th><th>SAVED PASSWORD</th></tr></thead>
+ <tbody id="profiles"><tr><td colspan="2">No profiles imported.</td></tr></tbody>
+ </table>
+ </div>
+</div>
+
+<div class="panel" style="margin-top:18px">
+ <h3>Password Strength Checker</h3>
+ <input id="pass" type="password" placeholder="Enter your password" oninput="checkPass()">
+ <p id="strength" class="warning">Waiting for input...</p>
+</div>
+
+<footer>GTX CONFIG // Personal network security utility. Keep your network secure.</footer>
+</div>
+
 <script>
-function patch(src){
- if(src.includes('const HISTORY='))throw 'এই ফাইলটা আগেই আপডেট করা হয়েছে।';
- const get=id=>document.getElementById(id).textContent;
- const a=/const canSell=\(\)=>user\?\.email===SELLER_EMAIL;/,b=/h\+=`<div class="stats">\$\{\[\['Delivered sales'.*?<\/div>(?=\r?\n)/;
- if(!a.test(src)||!b.test(src))throw 'কোডের নির্দিষ্ট লাইন পাওয়া যায়নি। সঠিক ফাইলটা বেছে নিন।';
- return src.replace(a,x=>x+'\n'+get('c1')).replace(b,()=>get('c2'))}
-if(typeof document!=='undefined')document.getElementById('f').onchange=async e=>{
- const file=e.target.files[0],m=document.getElementById('m'),a=document.getElementById('a');a.hidden=true;if(!file)return;
- try{const out=patch(await file.text());a.href=URL.createObjectURL(new Blob([out],{type:'text/html'}));a.download=file.name;a.hidden=false;m.textContent='আপডেট হয়ে গেছে।';a.click()}
- catch(err){m.textContent=String(err)}};
-</script></body></html>
+let data={networks:[],profiles:[]};
+
+document.getElementById('file').addEventListener('change',async e=>{
+ const file=e.target.files[0];if(!file)return;
+ try{
+  const obj=JSON.parse(await file.text());
+  if(!Array.isArray(obj.networks)||!Array.isArray(obj.profiles))
+   throw new Error("Invalid JSON structure");
+  data=obj;render();
+ }catch(err){alert("Invalid scan file: "+err.message)}
+ e.target.value="";
+});
+
+function render(){
+ const q=document.getElementById('search').value.toLowerCase();
+ const rows=data.networks.filter(n=>n.ssid.toLowerCase().includes(q));
+ document.getElementById('total').textContent=data.networks.length;
+ document.getElementById('secured').textContent=data.networks.filter(n=>n.security!=="Open").length;
+ document.getElementById('open').textContent=data.networks.filter(n=>n.security==="Open").length;
+ document.getElementById('networks').innerHTML=rows.length?rows.map(n=>`
+ <tr>
+ <td>${esc(n.ssid)}</td>
+ <td>${esc(n.security)}</td>
+ <td>${Number(n.signal)||0}%</td>
+ <td class="status">${n.security==="Open"?"OPEN":"SECURED"}</td>
+ </tr>`).join(''):'<tr><td colspan="4">No matching networks.</td></tr>';
+
+ document.getElementById('profiles').innerHTML=data.profiles.length?
+ data.profiles.map(p=>`<tr><td>${esc(p.ssid)}</td><td>${esc(p.password||"Not available")}</td></tr>`).join(''):
+ '<tr><td colspan="2">No saved profiles found.</td></tr>';
+}
+
+function esc(s){
+ return String(s??"").replace(/[&<>"']/g,c=>({
+ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+ }[c]));
+}
+function resetData(){
+ data={networks:[],profiles:[]};render();
+}
+function checkPass(){
+ const p=document.getElementById('pass').value;
+ let score=0;
+ if(p.length>=12)score++;
+ if(/[A-Z]/.test(p))score++;
+ if(/[a-z]/.test(p))score++;
+ if(/[0-9]/.test(p))score++;
+ if(/[^A-Za-z0-9]/.test(p))score++;
+ document.getElementById('strength').textContent=
+ !p?"Waiting for input...":score<=2?"Weak password":score<=3?"Medium password":"Strong password";
+}
+</script>
+</body>
+</html>
